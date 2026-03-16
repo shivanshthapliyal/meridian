@@ -1,7 +1,6 @@
-# Meridian
+# Meridian - World Clock
 
-A lightweight, beautiful world clock for your macOS menu bar — built with SwiftUI and Liquid Glass.
-
+A lightweight, beautiful world clock that lives in your macOS menu bar.
 ~600 KB, zero dependencies, pure Apple frameworks.
 
 <p align="left">
