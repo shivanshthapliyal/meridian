@@ -1,7 +1,7 @@
 # Meridian - World Clock
 
 A lightweight, beautiful world clock that lives in your macOS menu bar.
-~600 KB, zero dependencies, pure Apple frameworks.
+Under 1 MB download. Zero dependencies — pure Apple frameworks.
 
 <p align="left">
   <img src="assets/demo.png" alt="Meridian — macOS menu bar world clock demo" width="660">
