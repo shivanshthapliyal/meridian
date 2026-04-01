@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+jobs:
+  release:
+    if: github.event.pull_request.merged == true && contains(github.event.pull_request.labels.*.name, 'release')
+    # Requires macOS 26 (Tahoe) SDK + Swift 6.2 — update runner when available
+    runs-on: macos-15
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        run: echo "version=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Swift
+        run: |
+          swift --version
+          echo "Building Meridian v${{ steps.version.outputs.version }}"
+
+      - name: Build release binary
+        run: swift build -c release
+
+      - name: Create app bundle
+        run: |
+          mkdir -p Meridian.app/Contents/MacOS
+          mkdir -p Meridian.app/Contents/Resources
+          cp .build/release/Meridian Meridian.app/Contents/MacOS/Meridian
+
+          cat > Meridian.app/Contents/Info.plist << PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleExecutable</key>
+              <string>Meridian</string>
+              <key>CFBundleIdentifier</key>
+              <string>com.shivanshthapliyal.meridian</string>
+              <key>CFBundleName</key>
+              <string>Meridian</string>
+              <key>CFBundleVersion</key>
+              <string>${{ steps.version.outputs.version }}</string>
+              <key>CFBundleShortVersionString</key>
+              <string>${{ steps.version.outputs.version }}</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+              <key>LSMinimumSystemVersion</key>
+              <string>26.0</string>
+              <key>LSUIElement</key>
+              <true/>
+              <key>NSHighResolutionCapable</key>
+              <true/>
+              <key>CFBundleIconFile</key>
+              <string>AppIcon</string>
+          </dict>
+          </plist>
+          PLIST
+
+          cp assets/AppIcon.icns Meridian.app/Contents/Resources/AppIcon.icns
+
+      - name: Create DMG
+        run: hdiutil create -volname "Meridian" -srcfolder Meridian.app -ov -format UDZO "Meridian-${{ steps.version.outputs.version }}.dmg"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Meridian v${{ steps.version.outputs.version }}
+          generate_release_notes: true
+          files: Meridian-${{ steps.version.outputs.version }}.dmg

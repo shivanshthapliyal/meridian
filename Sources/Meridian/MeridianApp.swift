@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 import Combine
-
+import MeridianCore
 @main
 enum MeridianEntry {
     static func main() {
@@ -19,10 +19,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     let store = ClockStore()
     var menuBarTimer: Timer?
     var cancellables = Set<AnyCancellable>()
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
         if let button = statusItem.button {
@@ -42,7 +40,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         hostingController.view.layer?.backgroundColor = .clear
 
         popover = NSPopover()
-        popover.contentSize = NSSize(width: 400, height: 560)
+        popover.contentSize = NSSize(width: 400, height: computePopoverHeight())
         popover.behavior = .transient
         popover.delegate = self
         popover.contentViewController = hostingController
@@ -54,6 +52,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         store.$menuBarZoneId.sink { [weak self] _ in
             self?.updateMenuBarTitle()
+        }.store(in: &cancellables)
+
+        // Resize popover when zones or search bar visibility change
+        store.$selectedZoneIds.sink { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.updatePopoverSize()
+            }
+        }.store(in: &cancellables)
+        store.$showSearchBar.sink { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.updatePopoverSize()
+            }
         }.store(in: &cancellables)
 
         store.$isPinned.sink { [weak self] pinned in
@@ -81,6 +91,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         formatter.dateFormat = store.use24Hour ? "HH:mm" : "h:mm a"
         formatter.timeZone = zone.timeZone
         statusItem.button?.title = " \(formatter.string(from: Date()))"
+    }
+
+    func computePopoverHeight() -> CGFloat {
+        let headerHeight: CGFloat = 70       // title + date
+        let searchBarHeight: CGFloat = store.showSearchBar ? 50 : 0
+        let perRow: CGFloat = 64
+        let maxRows = 5
+        let zoneCount = min(store.selectedZones.count, maxRows)
+        let listHeight = CGFloat(zoneCount) * perRow + 12  // +padding
+        let sliderHeight: CGFloat = 30
+        let footerHeight: CGFloat = 45
+        return headerHeight + searchBarHeight + listHeight + sliderHeight + footerHeight
+    }
+
+    func updatePopoverSize() {
+        let newHeight = computePopoverHeight()
+        popover.contentSize = NSSize(width: 400, height: newHeight)
     }
 
     @objc func handleClick() {
@@ -152,6 +179,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         formatItem.target = self
         menu.addItem(formatItem)
 
+        let copyAllItem = NSMenuItem(title: "Copy All Times", action: #selector(copyAllTimes), keyEquivalent: "")
+        copyAllItem.target = self
+        menu.addItem(copyAllItem)
+
+        let searchBarItem = NSMenuItem(
+            title: "Show Search Bar",
+            action: #selector(toggleSearchBar),
+            keyEquivalent: ""
+        )
+        searchBarItem.target = self
+        searchBarItem.state = store.showSearchBar ? .on : .off
+        menu.addItem(searchBarItem)
+
         menu.addItem(.separator())
 
         // Launch at login
@@ -174,6 +214,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         )
         resetItem.target = self
         menu.addItem(resetItem)
+
+        let updateItem = NSMenuItem(title: "Check for Updates...", action: #selector(checkForUpdates), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
 
         menu.addItem(.separator())
 
@@ -200,8 +244,51 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if let v = sender.representedObject as? Double { store.sliderStep = v }
     }
     @objc func toggleTimeFormat() { store.use24Hour.toggle() }
+    @objc func toggleSearchBar() { store.showSearchBar.toggle() }
     @objc func toggleLaunchAtLogin() { store.toggleLaunchAtLogin() }
     @objc func resetZones() { store.resetToDefaults() }
+    @objc func checkForUpdates() {
+        let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+        let url = URL(string: "https://api.github.com/repos/shivanshthapliyal/meridian/releases/latest")!
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            guard let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let tag = json["tag_name"] as? String else {
+                DispatchQueue.main.async {
+                    NSWorkspace.shared.open(URL(string: "https://github.com/shivanshthapliyal/meridian/releases")!)
+                }
+                return
+            }
+            let latest = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+            DispatchQueue.main.async {
+                if latest.compare(currentVersion, options: .numeric) == .orderedDescending {
+                    let alert = NSAlert()
+                    alert.messageText = "Update Available"
+                    alert.informativeText = "Meridian v\(latest) is available (you have v\(currentVersion))."
+                    alert.addButton(withTitle: "Download")
+                    alert.addButton(withTitle: "Later")
+                    if alert.runModal() == .alertFirstButtonReturn {
+                        NSWorkspace.shared.open(URL(string: "https://github.com/shivanshthapliyal/meridian/releases/latest")!)
+                    }
+                } else {
+                    let alert = NSAlert()
+                    alert.messageText = "You're Up to Date"
+                    alert.informativeText = "Meridian v\(currentVersion) is the latest version."
+                    alert.addButton(withTitle: "OK")
+                    alert.runModal()
+                }
+            }
+        }.resume()
+    }
+    @objc func copyAllTimes() {
+        let text = MeridianCore.TimeFormatter.formatAll(
+            zones: store.selectedZones,
+            date: Date().addingTimeInterval(store.offsetHours * 3600),
+            use24Hour: store.use24Hour
+        )
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
     @objc func quitApp() { NSApplication.shared.terminate(nil) }
 
     // MARK: - Popover

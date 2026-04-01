@@ -28,8 +28,9 @@ mkdir -p Meridian.app/Contents/Resources
 # Copy binary
 cp .build/release/Meridian Meridian.app/Contents/MacOS/Meridian
 
-# Create Info.plist
-cat > Meridian.app/Contents/Info.plist << 'EOF'
+# Create Info.plist (replace VERSION with current version from VERSION file)
+VERSION=$(cat VERSION | tr -d '[:space:]')
+cat > Meridian.app/Contents/Info.plist << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -41,9 +42,9 @@ cat > Meridian.app/Contents/Info.plist << 'EOF'
     <key>CFBundleName</key>
     <string>Meridian</string>
     <key>CFBundleVersion</key>
-    <string>1.0.0</string>
+    <string>${VERSION}</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${VERSION}</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>
@@ -73,20 +74,38 @@ Then either:
 - **SwiftUI** with Liquid Glass effects (macOS 26+)
 - **AppKit** for menu bar integration and popover management
 - **ServiceManagement** for Launch at Login
-- **No dependencies** — pure Apple frameworks, ~600 KB binary
+- **Zero dependencies** — pure Apple frameworks
 
 ## Project Structure
 
 ```
 meridian/
   Package.swift
-  Sources/Meridian/
-    MeridianApp.swift     # Entry point, AppDelegate, menu bar logic
-    MeridianView.swift    # All SwiftUI views (popover, clock rows, add sheet)
-    ClockStore.swift      # Data model, timezone database, persistence
+  VERSION                         # Single source of truth for version
+  Sources/
+    MeridianCore/                 # Shared library
+      AvailableZone.swift         # Timezone model and database (60+ zones)
+      InputParser.swift           # Search and time conversion parser
+      TimeFormatter.swift         # Time formatting utilities
+      ZoneGroup.swift             # Zone grouping model
+    Meridian/                     # Main app target
+      MeridianApp.swift           # Entry point, AppDelegate, menu bar logic
+      MeridianView.swift          # Main popover layout and navigation
+      ClockStore.swift            # Data model, persistence, settings
+      Views/
+        AddZoneSheet.swift        # Timezone picker sheet
+        DSTBadge.swift            # Daylight saving time indicator
+        GlassAnalogClock.swift    # Miniature analog clock face
+        GlassClockRow.swift       # Timezone row with swipe actions
+        OnboardingView.swift      # First-launch onboarding flow
+        QuickInputBar.swift       # Inline search and time conversion
+        QuickTipsOverlay.swift    # Keyboard shortcuts overlay
+        ZoneGroupHeader.swift     # Collapsible group headers
   assets/
-    AppIcon.icns          # App icon
-    demo.gif              # Demo animation for README
+    AppIcon.icns                  # App icon
+    demo.png                      # Screenshot for README
+  .github/workflows/
+    release.yml                   # CI: build, bundle, DMG, GitHub release
   LICENSE
   README.md
   DEVELOPMENT.md

@@ -21,3 +21,6 @@ Package.resolved
 # App bundle and DMG (built artifacts)
 Meridian.app/
 *.dmg
+.superpowers/
+.claude/
+docs/
